@@ -49,12 +49,11 @@ sealed class TrayWindow : NativeWindow, IDisposable
         return Shell_NotifyIcon(op,ref data);
     }
 
-    public void Set(int i,Icon icon,string tip,bool visible)
+    public void Set(int i,Icon icon,string tip)
     {
         using var old=images[i];
         images[i]=icon;
         tips[i]=tip;
-        Show(i,visible);
     }
 
     public void Show(int i,bool visible)
@@ -68,7 +67,7 @@ sealed class TrayWindow : NativeWindow, IDisposable
         shown[i]=shown[i] ? Send(i,Modify)||Send(i,Add) : Send(i,Add)||Send(i,Modify);
     }
 
-    // Explorer's Windows 11 preference is undocumented. Register even a disconnected DS4 before looking up its GUID.
+    // Register all three GUIDs temporarily so Explorer can store pinning preferences.
     public bool Pin()
     {
         for(int i=0;i<ids.Length;i++)if(!shown[i])Show(i,true);

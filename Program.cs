@@ -29,6 +29,8 @@ sealed class Tray : ApplicationContext
     readonly string[] labels=["Мышь","Наушники","DS4"];
     readonly Color[] colors=[Color.FromArgb(95,210,255),Color.FromArgb(213,169,255),Color.SpringGreen];
     readonly ContextMenuStrip menu=new();
+    readonly NotifyIcon fallback=new(){Icon=SystemIcons.Application,Text="ChargeTray"};
+    readonly ToolStripSeparator statusSeparator=new();
     readonly ToolStripMenuItem[] rows=[new(),new(),new()];
     readonly ToolStripMenuItem refresh=new("Обновить сейчас");
     static readonly int[] intervals=[1,2,3,5,10,15,30,60];
@@ -49,7 +51,8 @@ sealed class Tray : ApplicationContext
             if(settings?.GetValue("Visible") is int saved && saved is >=1 and <=7)mask=saved;
             if(settings?.GetValue("IntervalSeconds") is int value && intervals.Contains(value))seconds=value;
         }
-        window.OpenMenu+=()=>{ if(!menu.Visible)menu.Show(Cursor.Position); };
+        window.OpenMenu+=ShowMenu;
+        fallback.MouseClick+=(_,_)=>ShowMenu();
         menu.Opening+=(_,_)=>SyncMenu();
         for(int i=0;i<rows.Length;i++)
         {
@@ -59,7 +62,7 @@ sealed class Tray : ApplicationContext
             toggles[i].Click+=(_,_)=>Guard(()=>SetMask(mask^(1<<index)));
             Update(i,new(Error:"Проверка…"));
         }
-        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(statusSeparator);
         menu.Items.Add(refresh);
         refresh.Click+=(_,_)=>RefreshNow();
         foreach(int value in intervals)
@@ -79,6 +82,7 @@ sealed class Tray : ApplicationContext
         menu.Items.Add(startup);
         startup.Click+=(_,_)=>Guard(ToggleStartup);
         menu.Items.Add("Выход",null,(_,_)=>ExitThread());
+        SyncVisibility();
         for(int i=0;i<rows.Length;i++)
         {
             int index=i;
@@ -98,6 +102,11 @@ sealed class Tray : ApplicationContext
     }
 
     static void OpenSettings()=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:taskbar"){UseShellExecute=true});
+
+    void ShowMenu()
+    {
+        if(!menu.Visible)menu.Show(Cursor.Position);
+    }
 
     void SyncMenu()
     {
@@ -124,7 +133,7 @@ sealed class Tray : ApplicationContext
         using var settings=Registry.CurrentUser.CreateSubKey(Settings);
         settings.SetValue("Visible",next);
         mask=next;
-        for(int i=0;i<rows.Length;i++)window.Show(i,Visible(i,last[i]));
+        SyncVisibility();
         SyncMenu();
     }
 
@@ -132,7 +141,7 @@ sealed class Tray : ApplicationContext
     {
         SetMask((1<<rows.Length)-1);
         try { if(!window.Pin())OpenSettings(); }
-        finally { window.Show(2,Visible(2,last[2])); }
+        finally { SyncVisibility(); }
     }
 
     void MarkInterval()
@@ -167,8 +176,12 @@ sealed class Tray : ApplicationContext
         var result=await Task.Run(()=>i==2 ? Hid.DualShock() : Hid.Poll(i==0));
         if(closed)return;
         busy[i]=false;
-        if(last[i]!=result)Update(i,result);
-        last[i]=result;
+        if(last[i]!=result)
+        {
+            last[i]=result;
+            Update(i,result);
+            SyncVisibility();
+        }
         if(check)
         {
             if(last.Any(x=>x==null))return;
@@ -188,13 +201,31 @@ sealed class Tray : ApplicationContext
         timer.Start();
     }
 
-    bool Visible(int i,Reading? r) => !check && (mask&(1<<i))!=0 &&
-        (i!=2 || mask==4 || r?.Error is not (Hid.Absent or "Проверка…"));
+    static bool Connected(Reading? r) => r is { Percent: not null } or
+        { Connection: not null } or { Error: "USB · заряд недоступен" };
+
+    void SyncVisibility()
+    {
+        if(check)return;
+        bool anyConnected=false, anyVisible=false;
+        for(int i=0;i<rows.Length;i++)
+        {
+            bool connected=Connected(last[i]);
+            rows[i].Available=toggles[i].Available=connected;
+            bool visible=connected && (mask&(1<<i))!=0;
+            window.Show(i,visible);
+            anyConnected|=connected;
+            anyVisible|=visible;
+        }
+        statusSeparator.Available=anyConnected;
+        fallback.Text=anyConnected ? "ChargeTray · Значки скрыты" : "ChargeTray · Нет подключённых устройств";
+        fallback.Visible=!anyVisible;
+    }
 
     void Update(int i,Reading r)
     {
         rows[i].Text=$"{labels[i]}   {r.Summary}";
-        window.Set(i,Badge(i,r),rows[i].Text!,Visible(i,r));
+        if(!check)window.Set(i,Badge(i,r),rows[i].Text!);
     }
 
     [DllImport("user32")] static extern bool DestroyIcon(nint icon);
@@ -243,6 +274,7 @@ sealed class Tray : ApplicationContext
         foreach(var timer in timers)timer.Dispose();
         if(!busy[1])Hid.Reset();
         window.Dispose();
+        fallback.Dispose();
         menu.Dispose();
         base.ExitThreadCore();
     }
