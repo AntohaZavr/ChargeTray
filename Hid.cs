@@ -4,14 +4,14 @@ using System.Text;
 
 namespace ChargeTray;
 
-record Reading(int? Percent = null, bool? Charging = null, int? Millivolts = null, string? Error = null)
+record Reading(int? Percent = null, bool? Charging = null, int? Millivolts = null, string? Error = null, string? Connection = null, bool Full = false)
 {
-    public string Summary => Error ?? $"{Percent}% · " +
-        (Charging switch { true => "Зарядка", false => "От батареи", null => "Статус неизвестен" }) +
-        (Millivolts is int m ? $" · {m} мВ" : "");
+    public string Summary => (Connection==null ? "" : Connection+" · ") + (Error ?? $"{Percent}% · " +
+        (Full ? "Заряжен" : Charging switch { true => "Зарядка", false => "От батареи", null => "Статус неизвестен" }) +
+        (Millivolts is int m ? $" · {m} мВ" : ""));
 }
 
-static class Hid
+static partial class Hid
 {
     [DllImport("cfgmgr32", CharSet=CharSet.Unicode)]
     static extern int CM_Get_Device_Interface_List_SizeW(out int length, ref Guid cls, string? id, int flags);

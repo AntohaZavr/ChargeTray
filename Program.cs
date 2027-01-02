@@ -20,22 +20,22 @@ static class Program
 sealed class Tray : ApplicationContext
 {
     readonly TrayWindow window=new();
-    readonly ToolStripMenuItem[] toggles=[new("Показывать мышь"),new("Показывать наушники")];
+    readonly ToolStripMenuItem[] toggles=[new("Показывать мышь"),new("Показывать наушники"),new("Показывать DS4")];
     readonly ToolStripMenuItem startup=new("Запускать вместе с Windows");
     const string Settings=@"Software\ChargeTray";
     const string Run=@"Software\Microsoft\Windows\CurrentVersion\Run";
     static string Command => $"\"{Path.Combine(AppContext.BaseDirectory,"ChargeTray.exe")}\"";
-    int mask=3;
-    readonly string[] labels=["Мышь","Наушники"];
-    readonly Color[] colors=[Color.FromArgb(95,210,255),Color.FromArgb(213,169,255)];
+    int mask=7;
+    readonly string[] labels=["Мышь","Наушники","DS4"];
+    readonly Color[] colors=[Color.FromArgb(95,210,255),Color.FromArgb(213,169,255),Color.SpringGreen];
     readonly ContextMenuStrip menu=new();
-    readonly ToolStripMenuItem[] rows=[new(),new()];
+    readonly ToolStripMenuItem[] rows=[new(),new(),new()];
     readonly ToolStripMenuItem refresh=new("Обновить сейчас");
     static readonly int[] intervals=[1,2,3,5,10,15,30,60];
     readonly ToolStripMenuItem frequency=new("Интервал опроса");
-    readonly System.Windows.Forms.Timer[] timers=[new(),new()];
-    readonly bool[] busy=new bool[2];
-    readonly Reading?[] last=new Reading?[2];
+    readonly System.Windows.Forms.Timer[] timers=[new(),new(),new()];
+    readonly bool[] busy=new bool[3];
+    readonly Reading?[] last=new Reading?[3];
     int seconds=1;
     readonly bool check;
     bool closed;
@@ -46,12 +46,12 @@ sealed class Tray : ApplicationContext
         if(!check)
         {
             using var settings=Registry.CurrentUser.OpenSubKey(Settings);
-            if(settings?.GetValue("Visible") is int saved && saved is >=1 and <=3)mask=saved;
+            if(settings?.GetValue("Visible") is int saved && saved is >=1 and <=7)mask=saved;
             if(settings?.GetValue("IntervalSeconds") is int value && intervals.Contains(value))seconds=value;
         }
         window.OpenMenu+=()=>{ if(!menu.Visible)menu.Show(Cursor.Position); };
         menu.Opening+=(_,_)=>SyncMenu();
-        for(int i=0;i<2;i++)
+        for(int i=0;i<rows.Length;i++)
         {
             rows[i].Click+=(_,_)=>RefreshNow();
             menu.Items.Add(rows[i]);
@@ -72,14 +72,14 @@ sealed class Tray : ApplicationContext
         menu.Items.Add(frequency);
         MarkInterval();
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Закрепить оба значка в трее",null,(_,_)=>Guard(Pin));
+        menu.Items.Add("Закрепить все значки",null,(_,_)=>Guard(Pin));
         foreach(var toggle in toggles)menu.Items.Add(toggle);
         menu.Items.Add("Настройки панели задач…",null,(_,_)=>Guard(OpenSettings));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(startup);
         startup.Click+=(_,_)=>Guard(ToggleStartup);
         menu.Items.Add("Выход",null,(_,_)=>ExitThread());
-        for(int i=0;i<2;i++)
+        for(int i=0;i<rows.Length;i++)
         {
             int index=i;
             timers[i].Tick+=(_,_)=>{
@@ -101,7 +101,7 @@ sealed class Tray : ApplicationContext
 
     void SyncMenu()
     {
-        for(int i=0;i<2;i++)
+        for(int i=0;i<rows.Length;i++)
         {
             toggles[i].Checked=(mask&(1<<i))!=0;
             toggles[i].Enabled=mask!=(1<<i);
@@ -120,18 +120,19 @@ sealed class Tray : ApplicationContext
 
     void SetMask(int next)
     {
-        if(next is <1 or >3)return;
+        if(next is <1 or >7)return;
         using var settings=Registry.CurrentUser.CreateSubKey(Settings);
         settings.SetValue("Visible",next);
         mask=next;
-        for(int i=0;i<2;i++)window.Show(i,(mask&(1<<i))!=0);
+        for(int i=0;i<rows.Length;i++)window.Show(i,Visible(i,last[i]));
         SyncMenu();
     }
 
     void Pin()
     {
-        SetMask(3);
-        if(!window.Pin())OpenSettings();
+        SetMask((1<<rows.Length)-1);
+        try { if(!window.Pin())OpenSettings(); }
+        finally { window.Show(2,Visible(2,last[2])); }
     }
 
     void MarkInterval()
@@ -152,7 +153,7 @@ sealed class Tray : ApplicationContext
 
     void RefreshNow()
     {
-        for(int i=0;i<2;i++)Poll(i);
+        for(int i=0;i<rows.Length;i++)Poll(i);
     }
 
     async void Poll(int i)
@@ -163,7 +164,7 @@ sealed class Tray : ApplicationContext
         timer.Stop();
 
         var start=Environment.TickCount64;
-        var result=await Task.Run(()=>Hid.Poll(i==0));
+        var result=await Task.Run(()=>i==2 ? Hid.DualShock() : Hid.Poll(i==0));
         if(closed)return;
         busy[i]=false;
         if(last[i]!=result)Update(i,result);
@@ -171,7 +172,7 @@ sealed class Tray : ApplicationContext
         if(check)
         {
             if(last.Any(x=>x==null))return;
-            Console.WriteLine(string.Join(Environment.NewLine,rows.Select(r=>r.Text)));
+            Console.WriteLine(string.Join(Environment.NewLine,rows.Take(last[2]?.Error==Hid.Absent ? 2 : 3).Select(r=>r.Text)));
             ExitThread();
             return;
         }
@@ -187,10 +188,13 @@ sealed class Tray : ApplicationContext
         timer.Start();
     }
 
+    bool Visible(int i,Reading? r) => !check && (mask&(1<<i))!=0 &&
+        (i!=2 || mask==4 || r?.Error is not (Hid.Absent or "Проверка…"));
+
     void Update(int i,Reading r)
     {
         rows[i].Text=$"{labels[i]}   {r.Summary}";
-        window.Set(i,Badge(i,r),rows[i].Text!,!check && (mask&(1<<i))!=0);
+        window.Set(i,Badge(i,r),rows[i].Text!,Visible(i,r));
     }
 
     [DllImport("user32")] static extern bool DestroyIcon(nint icon);

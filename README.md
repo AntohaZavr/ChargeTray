@@ -2,7 +2,7 @@
 
 [![Windows build](https://github.com/AntohaZavr/ChargeTray/actions/workflows/build.yml/badge.svg)](https://github.com/AntohaZavr/ChargeTray/actions/workflows/build.yml) · [Русский](README.ru.md)
 
-See the battery percentage of your wireless mouse and Graphite 2 Pro Wireless headset directly in the Windows system tray. Each device gets its own icon. You can hide either one. **The app menus are in Russian.**
+See the battery percentage of your wireless mouse, Graphite 2 Pro Wireless headset and DualShock 4 directly in the Windows system tray. Each device gets its own icon. Keep at least one icon visible. **The app menus are in Russian.**
 
 ## Will it work with my receiver?
 
@@ -13,6 +13,9 @@ In Device Manager, open the receiver's **Properties → Details → Hardware Ids
 | Wireless mouse · 25A7:FA07 | `VID_25A7&PID_FA07` | Battery in 10% steps and charging status |
 | Graphite 2 Pro Wireless · 4C4A:4155 | `VID_4C4A&PID_4155` | Percentage, charging status and voltage on USB revision 0012, firmware 0309 |
 | Wired headset · 0D8C:0379 | `VID_0D8C&PID_0379` | Cable detection only. Battery readings are unavailable in this mode. |
+| DualShock 4 | Sony 054C:05C4 or 054C:09CC | USB or Bluetooth, estimated charge in 10% steps |
+
+The green DS4 icon loses its bolt when the controller reports **Заряжен** (fully charged). USB takes priority. The icon hides on disconnect unless it is the only one enabled. With saved visibility settings, enable **Показывать DS4** manually. Bluetooth may switch to extended input mode.
 
 ## Get started
 
@@ -24,14 +27,14 @@ The **blue** stripe marks the mouse and **purple** marks the headset. Red digits
 
 ## Using the menu
 
-Click either icon with any mouse button.
+Click any icon with any mouse button.
 
 | Menu item | Action |
 | --- | --- |
-| Обновить сейчас | Refresh both readings |
+| Обновить сейчас | Refresh all readings |
 | Интервал опроса | Change polling from the default 1 second to 2, 3, 5, 10, 15, 30 or 60 seconds |
-| Показывать мышь / Показывать наушники | Show or hide a device. Enable the other icon before hiding the last one. |
-| Закрепить оба значка в трее | Show both icons and request pinning on Windows 11 |
+| Показывать мышь / Показывать наушники / Показывать DS4 | Show or hide a device. Enable the other icon before hiding the last one. |
+| Закрепить все значки | Show mouse, headset and DS4 icons and request pinning on Windows 11 |
 | Настройки панели задач… | Open taskbar settings to enable the icons manually if pinning fails |
 | Запускать вместе с Windows | Start at sign-in for your account. Off by default. Disable before moving or deleting the folder. |
 | Выход | Quit before updating or running diagnostics |

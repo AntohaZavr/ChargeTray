@@ -8,14 +8,15 @@ sealed class TrayWindow : NativeWindow, IDisposable
 {
     static readonly Guid[] ids = [
         new("C60240E4-97A4-4209-AF8C-59B6622095D3"),
-        new("A2962B2C-CCB8-4A4D-8BFE-0ED5FD036158")
+        new("A2962B2C-CCB8-4A4D-8BFE-0ED5FD036158"),
+        new("87D40436-DF61-47EC-AF54-4A845ED24116")
     ];
     const int Callback = 0x8001;
     const uint Add=0, Modify=1, Delete=2, GuidFlag=0x20;
     readonly uint recreated=RegisterWindowMessage("TaskbarCreated");
-    readonly Icon?[] images=new Icon?[2];
-    readonly string[] tips=["",""];
-    readonly bool[] shown=new bool[2];
+    readonly Icon?[] images=new Icon?[ids.Length];
+    readonly string[] tips=["","",""];
+    readonly bool[] shown=new bool[ids.Length];
     public event Action? OpenMenu;
 
     [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
@@ -67,9 +68,10 @@ sealed class TrayWindow : NativeWindow, IDisposable
         shown[i]=shown[i] ? Send(i,Modify)||Send(i,Add) : Send(i,Add)||Send(i,Modify);
     }
 
-    // Explorer's Windows 11 preference is undocumented. Touch only our two GUIDs.
+    // Explorer's Windows 11 preference is undocumented. Register even a disconnected DS4 before looking up its GUID.
     public bool Pin()
     {
+        for(int i=0;i<ids.Length;i++)if(!shown[i])Show(i,true);
         using var root=Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings");
         if(root==null)return false;
         var found=new HashSet<Guid>();
@@ -82,15 +84,15 @@ sealed class TrayWindow : NativeWindow, IDisposable
             entry.SetValue("IsPromoted",1,RegistryValueKind.DWord);
             if(entry.GetValue("IsPromoted") is 1)found.Add(guid);
         }
-        for(int i=0;i<2;i++){ Show(i,false); Show(i,true); }
-        return found.Count==2 && shown.All(x=>x);
+        for(int i=0;i<ids.Length;i++){ Show(i,false); Show(i,true); }
+        return found.Count==ids.Length && shown.All(x=>x);
     }
 
     protected override void WndProc(ref Message m)
     {
         if(m.Msg==recreated && recreated!=0)
         {
-            for(int i=0;i<2;i++)if(shown[i]){shown[i]=false; Show(i,true);}
+            for(int i=0;i<ids.Length;i++)if(shown[i]){shown[i]=false; Show(i,true);}
         }
         else if(m.Msg==Callback && (int)m.LParam is 0x202 or 0x205 or 0x401)
         {
@@ -102,7 +104,7 @@ sealed class TrayWindow : NativeWindow, IDisposable
 
     public void Dispose()
     {
-        for(int i=0;i<2;i++){Show(i,false);images[i]?.Dispose();}
+        for(int i=0;i<ids.Length;i++){Show(i,false);images[i]?.Dispose();}
         DestroyHandle();
     }
 }
